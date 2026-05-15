@@ -1139,21 +1139,92 @@ function renderCohortCharts(ef) {
   });
 }
 
+// Maps each Analyze By option to the filter names it corresponds to
+const ANALYZE_FILTER_MAP = {
+  'Disease':   ['Disease'],
+  'Biomarker': ['Molecular Marker Name', 'Genetic Test'],
+  'Stage':     ['Stage', 'Lymphoma Stage', 'Myeloma Stage', 'FIGO Stage'],
+  'Age Group': ['Age'],
+};
+
+// Collects the values the user explicitly filtered for a given Analyze By dimension.
+// Returns [] if no matching filter is applied (falls back to mock data).
+function collectAnalyzeValues(analyzeBy) {
+  const targetFilters = ANALYZE_FILTER_MAP[analyzeBy];
+  if (!targetFilters) return [];
+
+  const seen   = new Set();
+  const values = [];
+
+  document.querySelectorAll('.rule-row, .rel-event-row').forEach(row => {
+    const fp    = row.querySelector('.filter-picker');
+    const opSel = row.querySelector('.rule-op-select');
+    if (!fp || !targetFilters.includes(fp.dataset.filter)) return;
+
+    // Skip exclusion operators — they don't tell us what's in the result
+    const op = opSel?.value || 'is';
+    if (op === 'is not' || op === 'does not contain') return;
+
+    const raw = getRuleValue(row);
+    if (!raw) return;
+
+    // Pills produce comma-separated values (e.g. "4A, 4B, 4C")
+    raw.split(',').map(v => v.trim()).filter(Boolean).forEach(v => {
+      if (!seen.has(v)) { seen.add(v); values.push(v); }
+    });
+  });
+
+  return values;
+}
+
+// Deterministic weight so row counts don't jump when re-rendering
+function stableWeight(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) - h) + str.charCodeAt(i);
+  return (Math.abs(h) % 40) + 60; // 60–99
+}
+
 function runQuery() {
   resultsVisible = true;
-  const key  = document.getElementById('analyzeBy').value;
-  const data = MOCK[key] || MOCK['Disease'];
-  const ec   = document.querySelectorAll('.btn-exclude-toggle.active').length;
-  const ef   = ec > 0 ? Math.pow(0.78, ec) : 1;
-  const rows = data.map(([l,n]) => [l, Math.round(n*ef)]);
-  const tot  = rows.reduce((s,[,n])=>s+n,0);
-  const max  = Math.max(...rows.map(([,n])=>n));
+  const key = document.getElementById('analyzeBy').value;
+  const ec  = document.querySelectorAll('.btn-exclude-toggle.active').length;
+  const ef  = ec > 0 ? Math.pow(0.78, ec) : 1;
+
+  const applied = collectAnalyzeValues(key);
+  let rows;
+
+  if (applied.length > 0) {
+    // Base total from mock data for this dimension
+    const mockData  = MOCK[key] || MOCK['Disease'];
+    const baseTotal = Math.round(mockData.reduce((s, [, n]) => s + n, 0) * ef);
+
+    if (applied.length === 1) {
+      rows = [[applied[0], baseTotal]];
+    } else {
+      // Distribute total using stable per-value weights
+      const weights = applied.map(v => stableWeight(v));
+      const wSum    = weights.reduce((a, b) => a + b, 0);
+      let   rem     = baseTotal;
+      rows = applied.map((v, i) => {
+        const n = i === applied.length - 1 ? rem : Math.round(baseTotal * weights[i] / wSum);
+        rem -= n;
+        return [v, n];
+      });
+    }
+  } else {
+    // No filter applied for this dimension — show full mock distribution
+    const data = MOCK[key] || MOCK['Disease'];
+    rows = data.map(([l, n]) => [l, Math.round(n * ef)]);
+  }
+
+  const tot = rows.reduce((s, [, n]) => s + n, 0);
+  const max = Math.max(...rows.map(([, n]) => n));
   document.getElementById('countNum').textContent  = tot.toLocaleString();
   document.getElementById('colHeader').textContent = key;
   document.getElementById('emptyState').style.display   = 'none';
   document.getElementById('resultsTable').style.display = 'table';
-  document.getElementById('resultsBody').innerHTML = rows.map(([l,n])=>{
-    const pct=((n/tot)*100).toFixed(1), bw=Math.round((n/max)*100);
+  document.getElementById('resultsBody').innerHTML = rows.map(([l, n]) => {
+    const pct = ((n / tot) * 100).toFixed(1), bw = Math.round((n / max) * 100);
     return `<tr><td>${l}</td><td><strong>${n.toLocaleString()}</strong></td>
       <td><div class="bar-track"><div class="bar-fill" style="width:${bw}%"></div></div></td>
       <td>${pct}%</td></tr>`;
