@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DIT — Data Inventory Tool</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; background: #f5f6f7; color: #1a1a2e; min-height: 100vh;
+    }
+
+    /* ── Nav ── */
+    .top-nav {
+      background: #fff; border-bottom: 1px solid #dde1e7;
+      display: flex; align-items: center; padding: 0 28px; height: 48px;
+    }
+    .nav-tab {
+      height: 100%; display: flex; align-items: center; padding: 0 22px;
+      font-size: 13px; font-weight: 500; color: #6b7280; cursor: pointer;
+      border-bottom: 2px solid transparent; white-space: nowrap; transition: color .15s; user-select: none;
+    }
+    .nav-tab:hover { color: #374151; }
+    .nav-tab.active { color: #1b6ef3; border-bottom-color: #1b6ef3; font-weight: 600; }
+
+    /* ── Page ── */
+    .page-body {
+      max-width: 980px; margin: 0 auto; padding: 28px 24px 60px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .qb-card { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; padding: 20px 20px 16px; }
+
+    /* ── Group header ── */
+    .group-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .chevron {
+      width: 20px; height: 20px; border: none; background: none; cursor: pointer;
+      color: #9ca3af; font-size: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .logic-toggle { display: flex; align-items: center; gap: 4px; }
+    .logic-opt {
+      display: flex; align-items: center; gap: 5px; cursor: pointer;
+      padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500;
+      color: #6b7280; user-select: none; transition: background .12s;
+    }
+    .logic-opt:hover { background: #f3f4f6; }
+    .radio-dot {
+      width: 15px; height: 15px; border-radius: 50%; border: 2px solid #d1d5db;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: border-color .15s;
+    }
+    .radio-dot.checked { border-color: #1b6ef3; background: #1b6ef3; }
+    .radio-dot.checked::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+    .logic-opt.selected { color: #1b6ef3; font-weight: 600; }
+    .group-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+    .btn-add-rule-icon, .btn-add-ruleset-icon {
+      width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid #d1d5db;
+      background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      font-size: 14px; color: #6b7280; transition: border-color .12s, color .12s; flex-shrink: 0; line-height: 1;
+    }
+    .btn-add-rule-icon:hover    { border-color: #1b6ef3; color: #1b6ef3; }
+    .btn-add-ruleset-icon:hover { border-color: #7c3aed; color: #7c3aed; }
+    .btn-add-ruleset-icon { font-size: 12px; }
+
+    /* ── Advanced dropdown ── */
+    .rel-dropdown-wrap { position: relative; }
+    .btn-relationship {
+      display: flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border: 1.5px solid #d1d5db; border-radius: 5px; background: #fff;
+      font-size: 12px; font-weight: 500; color: #374151; cursor: pointer; white-space: nowrap;
+      transition: border-color .12s, color .12s, background .12s;
+    }
+    .btn-relationship:hover, .btn-relationship.open { border-color: #7c3aed; color: #7c3aed; background: #faf5ff; }
+    .btn-rel-arrow { font-size: 9px; color: #9ca3af; transition: transform .15s; }
+    .btn-relationship.open .btn-rel-arrow { transform: rotate(180deg); }
+    .rel-menu {
+      position: absolute; top: calc(100% + 5px); left: 0; background: #fff;
+      border: 1px solid #dde1e7; border-radius: 7px; box-shadow: 0 4px 14px rgba(0,0,0,.10);
+      z-index: 400; min-width: 160px; overflow: hidden;
+    }
+    .rel-menu-item {
+      padding: 9px 14px; font-size: 12.5px; color: #374151; cursor: pointer;
+      transition: background .1s, color .1s;
+    }
+    .rel-menu-item + .rel-menu-item { border-top: 1px solid #f3f4f6; }
+    .rel-menu-item:hover { background: #f5f3ff; color: #7c3aed; }
+
+    /* ── Rule row ── */
+    .rules-list { display: flex; flex-direction: column; gap: 6px; padding-left: 28px; }
+    .rule-row {
+      display: flex; align-items: center; gap: 6px;
+      border-radius: 5px; transition: background .1s;
+    }
+    .rule-row.dragging { opacity: .4; }
+    .rule-row.drag-over { background: #eff6ff; outline: 1.5px dashed #93c5fd; outline-offset: 2px; }
+    .drag-handle {
+      flex-shrink: 0; color: #d1d5db; font-size: 13px; cursor: grab;
+      padding: 0 2px; line-height: 1; user-select: none; transition: color .12s;
+    }
+    .rule-row:hover .drag-handle { color: #9ca3af; }
+
+    /* ── Filter Picker ── */
+    .filter-picker { flex: 2.8; min-width: 0; position: relative; }
+    .fp-btn {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 9px; border: 1px solid #dde1e7; border-radius: 5px; background: #fff;
+      font-size: 12.5px; color: #1a1a2e; cursor: pointer; text-align: left; transition: border-color .12s;
+    }
+    .fp-btn:hover { border-color: #9ca3af; }
+    .fp-btn.open  { border-color: #1b6ef3; outline: 2px solid #dbeafe; outline-offset: 0; }
+    .fp-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fp-label.placeholder { color: #9ca3af; }
+    .fp-caret { font-size: 9px; color: #9ca3af; flex-shrink: 0; transition: transform .15s; }
+    .fp-btn.open .fp-caret { transform: rotate(180deg); }
+
+    .fp-menu {
+      position: absolute; top: calc(100% + 4px); left: 0;
+      background: #fff; border: 1px solid #dde1e7; border-radius: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,.12); z-index: 300;
+      display: none; flex-direction: column; min-width: 460px; overflow: hidden;
+    }
+    .fp-menu.open { display: flex; }
+
+    /* Search bar */
+    .fp-search-bar { padding: 8px 10px; border-bottom: 1px solid #f0f1f3; background: #fafbfc; }
+    .fp-search-input {
+      width: 100%; border: 1px solid #dde1e7; border-radius: 4px;
+      padding: 5px 9px 5px 28px; font-size: 12px; color: #374151; background: #fff;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: 8px center;
+    }
+    .fp-search-input:focus { outline: none; border-color: #1b6ef3; }
+    .fp-search-input::placeholder { color: #9ca3af; }
+
+    /* Panels row */
+    .fp-panels { display: flex; flex-direction: row; overflow: hidden; }
+    .fp-left {
+      width: 200px; flex-shrink: 0; border-right: 1px solid #f0f1f3;
+      max-height: 280px; overflow-y: auto;
+    }
+    .fp-cat {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 12px; font-size: 12.5px; color: #374151;
+      cursor: default; user-select: none; transition: background .1s, color .1s;
+    }
+    .fp-cat:hover { background: #eff6ff; color: #1b6ef3; }
+    .fp-cat.active { background: #eff6ff; color: #1b6ef3; font-weight: 600; }
+    .fp-cat-name { flex: 1; }
+    .fp-cat-arrow { font-size: 8px; color: #d1d5db; flex-shrink: 0; }
+    .fp-cat:hover .fp-cat-arrow, .fp-cat.active .fp-cat-arrow { color: #93c5fd; }
+    .fp-right { flex: 1; max-height: 280px; overflow-y: auto; min-width: 0; }
+    .fp-right-empty { padding: 20px 16px; color: #9ca3af; font-size: 12px; text-align: center; }
+    .fp-filter {
+      padding: 7px 14px; font-size: 12.5px; color: #374151;
+      cursor: pointer; transition: background .1s, color .1s;
+    }
+    .fp-filter:hover { background: #eff6ff; color: #1b6ef3; }
+    .fp-filter.selected { color: #1b6ef3; font-weight: 600; background: #f0f7ff; }
+
+    /* ── Value select (for filters with sample values) ── */
+    .rule-value-select {
+      width: 100%; border: 1px solid #dde1e7; border-radius: 5px;
+      padding: 5px 22px 5px 9px; font-size: 12.5px; color: #1a1a2e;
+      background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0l4.5 5L9 0z' fill='%239ca3af'/%3E%3C/svg%3E") no-repeat right 7px center;
+      appearance: none; cursor: pointer;
+    }
+    .rule-value-select:focus { outline: 2px solid #93c5fd; border-color: #1b6ef3; }
+
+    .fp-no-results { padding: 18px 16px; color: #9ca3af; font-size: 12px; text-align: center; }
+
+    /* ── Op select ── */
+    .rule-op-select {
+      flex: 0 0 100px; border: 1px solid #dde1e7; border-radius: 5px;
+      padding: 5px 22px 5px 9px; font-size: 12px; color: #1a1a2e;
+      background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0l4.5 5L9 0z' fill='%239ca3af'/%3E%3C/svg%3E") no-repeat right 7px center;
+      appearance: none; cursor: pointer;
+    }
+    .rule-op-select:focus { outline: 2px solid #93c5fd; border-color: #1b6ef3; }
+
+    /* ── Value area ── */
+    .rule-value-area { flex: 2; min-width: 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .rule-value-input {
+      width: 100%; border: 1px solid #dde1e7; border-radius: 5px;
+      padding: 5px 9px; font-size: 12.5px; color: #1a1a2e;
+    }
+    .rule-value-input:focus { outline: 2px solid #93c5fd; border-color: #1b6ef3; }
+    .pills { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      padding: 3px 10px; border-radius: 4px; border: 1.5px solid #dde1e7; background: #fff;
+      font-size: 11.5px; font-weight: 500; cursor: pointer; color: #374151;
+      transition: background .12s, border-color .12s, color .12s; user-select: none;
+    }
+    .pill:hover { border-color: #1b6ef3; color: #1b6ef3; }
+    .pill.selected { background: #1b6ef3; border-color: #1b6ef3; color: #fff; }
+
+    .rule-add-btn {
+      flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
+      border: 1.5px solid #d1d5db; background: #fff; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; color: #9ca3af; transition: border-color .12s, color .12s;
+    }
+    .rule-add-btn:hover { border-color: #1b6ef3; color: #1b6ef3; }
+    .rule-remove-btn {
+      flex-shrink: 0; width: 20px; height: 20px; border: none; background: none;
+      cursor: pointer; color: #d1d5db; font-size: 17px; line-height: 1; padding: 0;
+      display: flex; align-items: center; justify-content: center; transition: color .12s;
+    }
+    .rule-remove-btn:hover { color: #ef4444; }
+
+    /* ── Ruleset ── */
+    .ruleset-wrap { padding-left: 28px; margin-top: 6px; }
+    .ruleset-box {
+      border: 1px solid #dde1e7; border-radius: 7px; padding: 12px 14px 10px;
+      background: #fafbfc; transition: border-color .2s, background .2s;
+    }
+    .ruleset-box .rules-list { padding-left: 28px; }
+
+    /* ── Exclude toggle ── */
+    .btn-exclude-toggle {
+      font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 4px;
+      border: 1.5px solid #d1d5db; background: #fff; color: #6b7280;
+      cursor: pointer; transition: all .15s; white-space: nowrap; line-height: 1.6;
+    }
+    .btn-exclude-toggle:hover  { border-color: #ef4444; color: #ef4444; background: #fff5f5; }
+    .btn-exclude-toggle.active { border-color: #ef4444; background: #ef4444; color: #fff; }
+    .ruleset-box.is-excluded { border-color: #fca5a5; background: #fff5f5; }
+    .rel-box.is-excluded     { border-color: #fca5a5 !important; background: #fff5f5 !important; }
+    .exclude-label {
+      display: none; font-size: 10px; font-weight: 700; color: #ef4444;
+      background: #fee2e2; padding: 1px 7px; border-radius: 3px;
+      letter-spacing: .6px; text-transform: uppercase; flex-shrink: 0;
+    }
+    .ruleset-box.is-excluded .exclude-label { display: inline-flex; align-items: center; }
+
+    /* ── Relationship blocks ── */
+    .rel-wrap { padding-left: 28px; margin-top: 6px; }
+    .rel-box { border: 1.5px solid #c4b5fd; border-radius: 7px; padding: 12px 14px; background: #faf5ff; transition: border-color .2s, background .2s; }
+    .rel-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .rel-type-badge {
+      font-size: 10.5px; font-weight: 700; color: #7c3aed; background: #ede9fe;
+      padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: .6px; flex-shrink: 0;
+    }
+    .rel-body { display: flex; flex-direction: column; gap: 8px; }
+    .rel-event-row { display: flex; align-items: center; gap: 6px; }
+    .rel-event-label {
+      font-size: 11px; font-weight: 700; color: #7c3aed; text-transform: uppercase;
+      letter-spacing: .5px; min-width: 52px; flex-shrink: 0;
+    }
+    .rel-connector-row { display: flex; align-items: center; padding-left: 58px; gap: 7px; min-height: 28px; }
+    .rel-connector-text { font-size: 12px; color: #6b7280; font-style: italic; }
+    .rel-small-input { width: 56px; border: 1px solid #dde1e7; border-radius: 4px; padding: 4px 7px; font-size: 12px; color: #374151; }
+    .rel-small-input:focus { outline: 2px solid #c4b5fd; border-color: #7c3aed; }
+    .rel-select {
+      border: 1px solid #dde1e7; border-radius: 4px; padding: 4px 22px 4px 7px; font-size: 12px; color: #374151;
+      background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0l4.5 5L9 0z' fill='%239ca3af'/%3E%3C/svg%3E") no-repeat right 6px center;
+      appearance: none; cursor: pointer;
+    }
+
+    /* ── Run / Results ── */
+    .run-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+    .btn-run { background: #1b6ef3; color: #fff; border: none; border-radius: 6px; padding: 8px 22px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-run:hover { background: #1558c0; }
+    .btn-save { background: #fff; color: #1b6ef3; border: 1.5px solid #1b6ef3; border-radius: 6px; padding: 8px 18px; font-size: 13px; font-weight: 500; cursor: pointer; }
+    .btn-save:hover { background: #eff6ff; }
+    .results-card { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; overflow: hidden; }
+    .results-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid #dde1e7; background: #fafbfc; }
+    .results-title-block { display: flex; align-items: center; gap: 10px; }
+    .results-title { font-size: 13px; font-weight: 700; color: #374151; }
+    .analyze-label { font-size: 12px; color: #9ca3af; }
+    .analyze-select {
+      border: 1px solid #dde1e7; border-radius: 4px; padding: 3px 20px 3px 8px; font-size: 12px; color: #374151;
+      background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0l4.5 5L9 0z' fill='%239ca3af'/%3E%3C/svg%3E") no-repeat right 6px center;
+      appearance: none; cursor: pointer;
+    }
+    .patient-count-block { display: flex; align-items: baseline; gap: 5px; }
+    .patient-count-num { font-size: 24px; font-weight: 700; color: #1b6ef3; }
+    .patient-count-label { font-size: 12px; color: #9ca3af; }
+    .results-body { padding: 16px 18px; }
+    .empty-state { text-align: center; padding: 36px 16px; color: #9ca3af; }
+    .empty-icon { font-size: 36px; margin-bottom: 8px; }
+    .empty-text { font-size: 13px; }
+    .results-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .results-table th { text-align: left; padding: 7px 10px; border-bottom: 2px solid #dde1e7; color: #9ca3af; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+    .results-table td { padding: 7px 10px; border-bottom: 1px solid #f3f4f6; color: #374151; }
+    .results-table tr:last-child td { border-bottom: none; }
+    .results-table tr:hover td { background: #f9fafb; }
+    .bar-track { width: 100px; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #1b6ef3; border-radius: 3px; }
+
+    /* ── Cohort Overview ── */
+    .cohort-card { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; overflow: hidden; }
+    .cohort-header { padding: 12px 18px; border-bottom: 1px solid #dde1e7; background: #fafbfc; font-size: 13px; font-weight: 700; color: #374151; }
+    .cohort-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #dde1e7; }
+    .cohort-chart-cell { background: #fff; padding: 20px 22px; }
+    .cohort-chart-title { font-size: 11.5px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 14px; }
+    .cohort-chart-wrap { position: relative; height: 180px; }
+
+    /* ── Saved Searches ── */
+    .saved-panel { background: #fff; border: 1px solid #dde1e7; border-radius: 8px; overflow: hidden; }
+    .saved-panel-header { padding: 12px 16px; border-bottom: 1px solid #dde1e7; background: #fafbfc; font-size: 13px; font-weight: 700; color: #374151; }
+    .saved-list { display: flex; flex-direction: column; }
+    .saved-item { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid #f3f4f6; gap: 12px; transition: background .12s; }
+    .saved-item:last-child { border-bottom: none; }
+    .saved-item:hover { background: #f9fafb; }
+    .saved-item-text { flex: 1; min-width: 0; }
+    .saved-item-name { font-size: 13px; color: #374151; font-weight: 500; margin-bottom: 2px; }
+    .saved-item-desc { font-size: 11.5px; color: #9ca3af; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .saved-item-date { font-size: 11px; color: #9ca3af; white-space: nowrap; flex-shrink: 0; }
+    .saved-item-delete {
+      flex-shrink: 0; width: 28px; height: 28px; border: none; background: none;
+      cursor: pointer; color: #d1d5db; font-size: 14px; display: flex; align-items: center;
+      justify-content: center; border-radius: 4px; transition: color .12s, background .12s;
+    }
+    .saved-item-delete:hover { color: #ef4444; background: #fff5f5; }
+
+    /* ── Attrition Diagram ── */
+    .attrition-card { background:#fff; border:1px solid #dde1e7; border-radius:8px; overflow:hidden; }
+    .attrition-header { padding:12px 18px; border-bottom:1px solid #dde1e7; background:#fafbfc; font-size:13px; font-weight:700; color:#374151; }
+    .attrition-body { padding:24px 32px; display:flex; flex-direction:column; align-items:stretch; }
+
+    .atr-start {
+      background:#1b6ef3; border-radius:8px; padding:14px 18px;
+      display:flex; align-items:center; justify-content:space-between; color:#fff;
+    }
+    .atr-start-label { font-size:12.5px; font-weight:500; opacity:.88; }
+    .atr-start-right { display:flex; align-items:baseline; gap:4px; }
+    .atr-start-num   { font-size:20px; font-weight:700; }
+    .atr-start-pts   { font-size:12px; opacity:.8; }
+
+    .atr-connector { display:flex; flex-direction:column; align-items:center; padding:2px 0; }
+    .atr-line  { width:1.5px; height:14px; background:#e5e7eb; }
+    .atr-arrow { font-size:8px; color:#d1d5db; line-height:1; margin-top:1px; }
+
+    .atr-step { border:1px solid #e5e7eb; border-radius:8px; overflow:hidden; }
+    .atr-step.is-exclude { border-color:#fca5a5; }
+
+    .atr-step-top {
+      padding:8px 14px; border-bottom:1px solid #f3f4f6;
+      display:flex; align-items:center; gap:6px; background:#fafbfc; flex-wrap:wrap;
+    }
+    .atr-filter-name { font-size:12px; color:#374151; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .atr-rs-logic  { font-size:10px; color:#6b7280; background:#f3f4f6; padding:1px 6px; border-radius:3px; flex-shrink:0; white-space:nowrap; }
+    .atr-adv-badge { font-size:10px; color:#7c3aed; background:#ede9fe; padding:1px 6px; border-radius:3px; font-weight:600; flex-shrink:0; }
+
+    .atr-logic-badge { font-size:9.5px; font-weight:700; padding:2px 7px; border-radius:3px; letter-spacing:.5px; flex-shrink:0; text-transform:uppercase; }
+    .atr-logic-badge.and     { background:#dbeafe; color:#1d4ed8; }
+    .atr-logic-badge.or      { background:#d1fae5; color:#065f46; }
+    .atr-logic-badge.exclude { background:#fee2e2; color:#b91c1c; }
+
+    .atr-step-bar-row { padding:10px 14px; display:flex; align-items:center; gap:16px; }
+    .atr-bar-track { flex:1; height:8px; background:#f3f4f6; border-radius:4px; overflow:hidden; min-width:0; }
+    .atr-bar-fill  { height:100%; border-radius:4px; transition:width .45s ease; }
+    .atr-bar-fill.and-fill     { background:#1b6ef3; }
+    .atr-bar-fill.or-fill      { background:#10b981; }
+    .atr-bar-fill.exclude-fill { background:#ef4444; }
+
+    .atr-count-block { flex-shrink:0; text-align:right; min-width:150px; }
+    .atr-count-line  { font-size:14px; font-weight:700; color:#374151; }
+    .atr-count-pts   { font-size:11px; color:#9ca3af; font-weight:400; }
+    .atr-delta-line  { font-size:11px; margin-top:2px; }
+    .atr-delta-line.neg     { color:#ef4444; }
+    .atr-delta-line.neutral { color:#6b7280; }
+
+    /* ── Toast ── */
+    .toast { position: fixed; bottom: 20px; right: 20px; background: #1f2937; color: #fff; border-radius: 6px; padding: 9px 16px; font-size: 13px; font-weight: 500; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .22s, transform .22s; z-index: 999; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+
+<nav class="top-nav">
+  <div class="nav-tab active" id="tab-new"   onclick="showTab('new')">New Query</div>
+  <div class="nav-tab"        id="tab-saved" onclick="showTab('saved')">My Saved Searches</div>
+</nav>
+
+<div class="page-body" id="view-new">
+  <div class="qb-card">
+    <div class="group-header">
+      <button class="chevron" onclick="toggleCollapse('topRules',this)">▾</button>
+      <div class="logic-toggle" id="topLogic">
+        <div class="logic-opt selected" onclick="selectLogic('topLogic',this)"><div class="radio-dot checked"></div> And</div>
+        <div class="logic-opt"          onclick="selectLogic('topLogic',this)"><div class="radio-dot"></div> Or</div>
+      </div>
+      <div class="group-actions">
+        <div class="rel-dropdown-wrap" id="relDropWrap">
+          <button class="btn-relationship" id="relDropBtn" onclick="toggleRelDropdown()">Advanced <span class="btn-rel-arrow">▾</span></button>
+          <div class="rel-menu" id="relMenu" style="display:none">
+            <div class="rel-menu-item" onclick="addRelationship('relationship')">Relationship</div>
+            <div class="rel-menu-item" onclick="addRelationship('sequence')">Sequence</div>
+            <div class="rel-menu-item" onclick="addRelationship('time-interval')">Time Interval</div>
+          </div>
+        </div>
+        <button class="btn-add-rule-icon"    title="Add rule"     onclick="addTopRule()">+</button>
+        <button class="btn-add-ruleset-icon" title="Add rule set" onclick="addTopRuleset()">&#9711;</button>
+      </div>
+    </div>
+    <div class="rules-list" id="topRules"></div>
+
+    <!-- Default nested ruleset -->
+    <div class="ruleset-wrap" id="ruleset-mm">
+      <div class="ruleset-box">
+        <div class="group-header">
+          <button class="chevron" onclick="toggleCollapse('rsInner',this)">▾</button>
+          <div class="logic-toggle" id="rsLogic">
+            <div class="logic-opt"          onclick="selectLogic('rsLogic',this)"><div class="radio-dot"></div> And</div>
+            <div class="logic-opt selected" onclick="selectLogic('rsLogic',this)"><div class="radio-dot checked"></div> Or</div>
+          </div>
+          <span class="exclude-label">Exclude</span>
+          <div class="group-actions">
+            <button class="btn-exclude-toggle" id="excl-ruleset-mm" onclick="toggleExclude('ruleset-mm')">Exclude</button>
+            <button class="btn-add-rule-icon" title="Add rule" onclick="addRuleToList('rsInner')">+</button>
+            <button class="rule-remove-btn" onclick="removeEl('ruleset-mm')" style="margin-left:4px">—</button>
+          </div>
+        </div>
+        <div class="rules-list" id="rsInner"></div>
+      </div>
+    </div>
+
+    <div class="run-row" style="margin-top:18px">
+      <button class="btn-save" onclick="saveSearch()">Save Search</button>
+      <button class="btn-run"  onclick="runQuery()">Run Query</button>
+    </div>
+  </div>
+
+  <div class="results-card">
+    <div class="results-header">
+      <div class="results-title-block">
+        <span class="results-title">Results Analysis</span>
+        <span class="analyze-label">Analyzing By</span>
+        <select class="analyze-select" id="analyzeBy" onchange="refreshResults()">
+          <option>Disease</option>
+          <option>Biomarker</option>
+          <option>Stage</option>
+          <option>Age Group</option>
+        </select>
+      </div>
+      <div class="patient-count-block">
+        <span class="patient-count-num" id="countNum">—</span>
+        <span class="patient-count-label">patients</span>
+      </div>
+    </div>
+    <div class="results-body">
+      <div class="empty-state" id="emptyState"><div class="empty-icon">🔍</div><div class="empty-text">Run your query to see results.</div></div>
+      <table class="results-table" id="resultsTable" style="display:none">
+        <thead><tr><th id="colHeader">Disease</th><th>Patients</th><th>Distribution</th><th>% of Total</th></tr></thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="attrition-card" id="attritionCard" style="display:none">
+    <div class="attrition-header">Attrition Diagram</div>
+    <div class="attrition-body" id="attritionBody"></div>
+  </div>
+
+  <div class="cohort-card" id="cohortCard" style="display:none">
+    <div class="cohort-header">Cohort Overview</div>
+    <div class="cohort-grid">
+      <div class="cohort-chart-cell">
+        <div class="cohort-chart-title">Date of Initial Diagnosis</div>
+        <div class="cohort-chart-wrap"><canvas id="chartDiagnosis"></canvas></div>
+      </div>
+      <div class="cohort-chart-cell">
+        <div class="cohort-chart-title">Age Group</div>
+        <div class="cohort-chart-wrap"><canvas id="chartAge"></canvas></div>
+      </div>
+      <div class="cohort-chart-cell">
+        <div class="cohort-chart-title">Stage Breakdown</div>
+        <div class="cohort-chart-wrap"><canvas id="chartStage"></canvas></div>
+      </div>
+      <div class="cohort-chart-cell">
+        <div class="cohort-chart-title">Academic vs. Community Centers</div>
+        <div class="cohort-chart-wrap"><canvas id="chartSite"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page-body" id="view-saved" style="display:none">
+  <div class="saved-panel">
+    <div class="saved-panel-header">My Saved Searches</div>
+    <div class="saved-list" id="savedList"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── Categories (sourced from available attributes.md) ────────────────────────
+const CATEGORIES = [
+  { label:'Cellular Therapy',          disease:null,
+    filters:['Cellular Therapy Type','Cellular Therapy','Cellular Therapy Agents','Cellular Therapy Donor Relationship','Cellular Therapy Start Date','Cellular Therapy End Date','Cellular Therapy Resulted In','Cellular Therapy Reason','Cellular Therapy Treatment Intent'] },
+  { label:'Classification & Subtypes', disease:null,
+    filters:['Stage','Stage Method','Stage Assessed Date','FIGO Stage','FIGO Stage Assessed Date','Metastatic Site','TNM Component','TNM T Value','TNM N Value','TNM M Value','TNM Method','TNM Post Treatment','TNM Multiple Tumors','TNM Assessed Date','Lymphoma Stage','Lymphoma Staging Method','Lymphoma Staging Modifier','Myeloma Stage','Myeloma Staging Method'] },
+  { label:'Clinical Trials',           disease:null,
+    filters:['Currently Enrolled in a Clinical Trial'] },
+  { label:'Clinicogenomics',           disease:null,
+    filters:['Genetic Testing Vendor','Genetic Testing Files'] },
+  { label:'Completeness of Resection', disease:null,
+    filters:['Completeness of Resection Value'] },
+  { label:'Demographics',              disease:null,
+    filters:['Age','Sex','Ethnicity','Race','Date of Death','Cause of Death','Site','Height in Inches (in)','Weight in Pounds (lb)','Menopausal Status'] },
+  { label:'Diagnosis',                 disease:null,
+    filters:['Date of Initial Diagnosis','Date of Metastatic Diagnosis','Date of De Novo Metastatic Diagnosis','Diagnosis Method'] },
+  { label:'Disease',                   disease:null,
+    filters:['Disease','Is Metastatic','Is De Novo Metastatic','Histology Description','Histology Code','Histologic Transformation','ICD-10','Secondary Disease','Secondary ICD-10','Lymphovascular invasion','Tumor Grade','Bulky Disease','B symptoms'] },
+  { label:'Drugs & Regimens',          disease:null,
+    filters:['Regimen Count','Drugs or Regimens','Drug Classes in Regimen','Regimen Type','Regimen Index','Regimen Start Date','Regimen End Date','Regimen Treatment Phase','Regimen Resulted In','Regimen Reason','Is Administered Drug','Supportive Therapy','Drugs or Regimens Before','Drugs or Regimens After','Regimen Treatment Intent'] },
+  { label:'Extent of Progression',     disease:null,
+    filters:['Extent of progression/recurrence'] },
+  { label:'Labs',                      disease:null,
+    filters:['Lab Name','Qualitative Interpretation','Logical Operator','Quantitative Result','Units','Method','Lab Date'] },
+  { label:'LBCL Facts',                disease:['large b-cell','lbcl','diffuse large'],
+    filters:['Subtype'] },
+  { label:'Line Of Therapy',           disease:null,
+    filters:['Has Line Of Therapy facts','Max LOT','Specific LOT','Treatment in Line','LOT Start Year','LOT End Year'] },
+  { label:'Molecular Markers',         disease:null,
+    filters:['Genetic Test Count','Genetic Test','Molecular Marker Name','Genetic Test Method','Qualitative Interpretation','Specific Abnormality','Exon Location','IHC Score','Testing Vendor','Result','Variant Allele Frequency Percentage','Molecular Marker Collected Date','Molecular Marker Reported Date','Somatic or Germline'] },
+  { label:'MRD',                       disease:null,
+    filters:['MRD Status','MRD Method','MRD Specimen Type','MRD Test Sensitivity'] },
+  { label:'Radiation Therapy',         disease:null,
+    filters:['Radiation Therapy Type','Radiation Therapy Technique Name','Radiation Therapy Modality','Radiation Therapy Clinical Trial','Radiation Therapy Start Date','Radiation Therapy End Date','Radiation Therapy Resulted In','Radiation Therapy Reason','Radiation Therapy Anatomic Site','Radiation Therapy Treatment Intent'] },
+  { label:'Surgical Therapy',          disease:null,
+    filters:['Surgery Count','Surgical Therapy Procedure','Surgical Therapy Anatomic Site','Surgical Therapy Clinical Trial','Surgical Therapy Number of Lymph Nodes Positive','Surgical Therapy Date'] },
+  { label:'Timedeltas',                disease:null,
+    filters:['Adverse Event Timedelta','Stage Reported Timedelta','FIGO Stage Reported Timedelta','TNM Assessed Timedelta','Death Timedelta','Metastatic Diagnosis Timedelta','Initial Diagnosis Timedelta','De Novo Metastatic Diagnosis Timedelta','Molecular Marker Collected Timedelta','Molecular Marker Reported Timedelta','Outcome Assessed Timedelta','Performance Reported Timedelta','Regimen Start Timedelta','Regimen End Timedelta','Cellular Therapy Start Timedelta','Cellular Therapy End Timedelta','Radiation Therapy Start Timedelta','Radiation Therapy End Timedelta','Surgical Therapy Timedelta','Lab Timedelta','Visit Documented Timedelta','Transfusion Ordered Timedelta','Transfusion Administered Timedelta'] },
+];
+
+// ─── Sample values (shown in third panel for specific categories) ─────────────
+const SAMPLE_VALUES = {
+  'Disease': {
+    'Disease':                 ['Malignant neoplasm of breast','Non-small cell lung cancer','Colorectal cancer','Melanoma','Ovarian cancer','Prostate cancer','Diffuse large B-cell lymphoma','Acute myeloid leukemia'],
+    'Histology Description':   ['Infiltrating duct carcinoma','Adenocarcinoma','Squamous cell carcinoma','Small cell carcinoma','Lobular carcinoma'],
+    'Histology Code':          ['8500/3','8140/3','8070/3','8041/3','8520/3'],
+    'ICD-10':                  ['C50.9','C34.10','C18.9','C43.9','C56.9','C61','C83.3'],
+    'Is Metastatic':           ['Yes','No'],
+    'Is De Novo Metastatic':   ['Yes','No'],
+    'Tumor Grade':             ['Grade 1','Grade 2','Grade 3','Grade 4','Well differentiated','Moderately differentiated','Poorly differentiated'],
+    'Bulky Disease':           ['Present','Absent'],
+    'B symptoms':              ['Present','Absent'],
+    'Lymphovascular invasion': ['Present','Absent','Indeterminate'],
+    'Histologic Transformation':['Yes','No'],
+  },
+  'Molecular Markers': {
+    'Molecular Marker Name':             ['BRCA1','BRCA2','PIK3CA','TP53','KRAS','EGFR','ALK','ROS1','PD-L1','HER2','BRAF','MSI-H'],
+    'Qualitative Interpretation':        ['Positive','Negative','Equivocal','Indeterminate','Wild-type','Mutated'],
+    'Specific Abnormality':              ['Amplification','Deletion','Fusion','Point Mutation','Rearrangement','Insertion','Frameshift'],
+    'Somatic or Germline':               ['Somatic','Germline'],
+    'Genetic Test Method':               ['Next Generation Sequencing','IHC','FISH','PCR','Sanger Sequencing','RNA Sequencing'],
+    'Testing Vendor':                    ['Foundation Medicine','Guardant Health','Tempus','Caris','Institution Specific','Unspecified'],
+    'IHC Score':                         ['0','1+','2+','3+'],
+    'Genetic Test':                      ['BRCA1','BRCA2','HER2','PIK3CA','TMB','MSI','ESR1'],
+  },
+  'Drugs & Regimens': {
+    'Drugs or Regimens':        ['Carboplatin','Paclitaxel','Pembrolizumab','Trastuzumab','Bevacizumab','Fulvestrant','Tamoxifen','Letrozole','FOLFOX','CHOP','Nivolumab','Atezolizumab'],
+    'Regimen Type':             ['Investigational','Specified','Not Specified'],
+    'Drug Classes in Regimen':  ['Chemotherapy','Immunotherapy','Targeted Therapy','Hormone Therapy','Supportive Care'],
+    'Regimen Treatment Phase':  ['Adjuvant','Neoadjuvant','Metastatic/Advanced','Curative','Palliative'],
+    'Regimen Resulted In':      ['Completed','Discontinued'],
+    'Regimen Reason':           ['Progression','Toxicity','Patient Preference','MD Preference','Insurance','Death','Inadequate Response'],
+    'Supportive Therapy':       ['G-CSF','Antiemetics','Bisphosphonates','Erythropoietin'],
+  },
+  'Surgical Therapy': {
+    'Surgical Therapy Procedure':                    ['Lumpectomy','Mastectomy','Colectomy','Resection','Lymph Node Dissection','Oophorectomy','Nephrectomy','Lobectomy','Prostatectomy'],
+    'Surgical Therapy Anatomic Site':                ['Breast','Colon','Ovary','Lung','Prostate','Liver','Kidney','Brain'],
+    'Surgical Therapy Clinical Trial':               ['Yes','No'],
+    'Surgical Therapy Number of Lymph Nodes Positive':['0','1','2','3','4','5+'],
+  },
+  'Radiation Therapy': {
+    'Radiation Therapy Type':          ['External Beam','Brachytherapy','Stereotactic Body','IMRT','Proton Therapy','SRS'],
+    'Radiation Therapy Modality':      ['Photon','Proton','Electron','Neutron'],
+    'Radiation Therapy Technique Name':['3D Conformal','IMRT','VMAT','SBRT','SRS'],
+    'Radiation Therapy Anatomic Site': ['Breast','Brain','Lung','Pelvis','Spine','Liver','Lymph Nodes'],
+    'Radiation Therapy Treatment Intent':['Adjuvant','Neoadjuvant','Definitive','Palliative'],
+    'Radiation Therapy Resulted In':   ['Completed','Discontinued'],
+    'Radiation Therapy Reason':        ['Progression','Toxicity','Patient Preference','MD Preference'],
+  },
+  'Labs': {
+    'Lab Name':                  ['CBC','BMP','CMP','LFT','HbA1c','CEA','CA-125','PSA','AFP','LDH','Beta-2 microglobulin','Ferritin'],
+    'Qualitative Interpretation':['Normal','Abnormal','High','Low','Positive','Negative','Borderline'],
+    'Units':                     ['mg/dL','g/dL','IU/L','mmol/L','%','ng/mL','pg/mL','U/mL','cells/µL'],
+    'Method':                    ['Blood Draw','Urine Collection','Biopsy','Serum'],
+  },
+};
+
+// ─── Disease gating ──────────────────────────────────────────────────────────
+function getActiveDiseases() {
+  const vals = [];
+  document.querySelectorAll('.rule-row').forEach(row => {
+    const fp = row.querySelector('.filter-picker');
+    if (!fp || fp.dataset.cat !== 'Disease' || fp.dataset.filter !== 'Disease') return;
+    const v = getRuleValue(row);
+    if (v) vals.push(v.toLowerCase());
+  });
+  return vals;
+}
+
+function categoryVisible(cat) {
+  if (!cat.disease) return true;
+  const active = getActiveDiseases();
+  if (!active.length) return false;
+  return cat.disease.some(kw => active.some(d => d.includes(kw)));
+}
+
+// ─── Filter picker helpers ────────────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function buildLeftPanel(selectedCat, query) {
+  const q = (query || '').toLowerCase();
+  const cats = CATEGORIES.filter(c => {
+    if (!categoryVisible(c)) return false;
+    if (!q) return true;
+    return c.label.toLowerCase().includes(q) || c.filters.some(f => f.toLowerCase().includes(q));
+  });
+  if (!cats.length) return '<div class="fp-no-results">No results</div>';
+  return cats.map(c => `
+    <div class="fp-cat${c.label === selectedCat ? ' active' : ''}" data-cat="${esc(c.label)}">
+      <span class="fp-cat-name">${esc(c.label)}</span>
+      <span class="fp-cat-arrow">▶</span>
+    </div>`).join('');
+}
+
+function buildRightPanel(catLabel, selectedCat, selectedFilter, query) {
+  const cat = CATEGORIES.find(c => c.label === catLabel);
+  if (!cat) return `<div class="fp-right-empty">Hover a category</div>`;
+  const q = (query || '').toLowerCase();
+  const filters = q
+    ? cat.filters.filter(f => f.toLowerCase().includes(q) || cat.label.toLowerCase().includes(q))
+    : cat.filters;
+  if (!filters.length) return '<div class="fp-no-results">No matches</div>';
+  return filters.map(f => {
+    const isSel = catLabel === selectedCat && f === selectedFilter;
+    return `<div class="fp-filter${isSel ? ' selected' : ''}" data-cat="${esc(catLabel)}" data-filter="${esc(f)}">${esc(f)}</div>`;
+  }).join('');
+}
+
+function makeFilterPicker(fpId, cat, filter) {
+  const hasSelection = cat && filter;
+  const labelText = hasSelection ? filter : 'Select a filter…';
+  const initialCat = cat || (CATEGORIES.find(c => categoryVisible(c))?.label || '');
+  return `
+  <div class="filter-picker" id="${fpId}" data-cat="${esc(cat||'')}" data-filter="${esc(filter||'')}">
+    <button class="fp-btn" onclick="togglePicker(this)">
+      <span class="fp-label${hasSelection ? '' : ' placeholder'}">${esc(labelText)}</span>
+      <span class="fp-caret">▾</span>
+    </button>
+    <div class="fp-menu">
+      <div class="fp-search-bar">
+        <input class="fp-search-input" type="text" placeholder="Search filters…" oninput="onPickerSearch(this)" onclick="event.stopPropagation()"/>
+      </div>
+      <div class="fp-panels">
+        <div class="fp-left">${buildLeftPanel(cat, '')}</div>
+        <div class="fp-right">${buildRightPanel(initialCat, cat, filter, '')}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ─── Picker interaction ───────────────────────────────────────────────────────
+function togglePicker(btn) {
+  const picker = btn.closest('.filter-picker');
+  const menu   = picker.querySelector('.fp-menu');
+  const isOpen = menu.classList.contains('open');
+  closeAllPickers();
+  if (!isOpen) {
+    resetPickerSearch(picker);
+    picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(picker.dataset.cat, '');
+    picker.querySelector('.fp-right').innerHTML = buildRightPanel(picker.dataset.cat, picker.dataset.cat, picker.dataset.filter, '');
+    menu.classList.add('open');
+    btn.classList.add('open');
+    setTimeout(() => picker.querySelector('.fp-search-input')?.focus(), 30);
+  }
+}
+
+function closeAllPickers() {
+  document.querySelectorAll('.fp-menu.open').forEach(m => {
+    resetPickerSearch(m.closest('.filter-picker'));
+    m.classList.remove('open');
+  });
+  document.querySelectorAll('.fp-btn.open').forEach(b => b.classList.remove('open'));
+}
+
+function resetPickerSearch(picker) {
+  if (!picker) return;
+  const inp = picker.querySelector('.fp-search-input');
+  if (inp) inp.value = '';
+}
+
+document.addEventListener('mouseover', function(e) {
+  const catEl = e.target.closest('.fp-cat');
+  if (!catEl) return;
+  const picker = catEl.closest('.filter-picker');
+  if (!picker) return;
+  const catLabel = catEl.dataset.cat;
+  const query = picker.querySelector('.fp-search-input')?.value || '';
+  picker.querySelectorAll('.fp-cat').forEach(c => c.classList.toggle('active', c.dataset.cat === catLabel));
+  picker.querySelector('.fp-right').innerHTML = buildRightPanel(catLabel, picker.dataset.cat, picker.dataset.filter, query);
+});
+
+document.addEventListener('click', function(e) {
+  // Filter item clicked
+  const fltEl = e.target.closest('.fp-filter');
+  if (fltEl) {
+    const picker = fltEl.closest('.filter-picker');
+    if (picker) { selectFilter(picker, fltEl.dataset.cat, fltEl.dataset.filter); return; }
+  }
+  if (!e.target.closest('.filter-picker') && !e.target.closest('.fp-btn')) closeAllPickers();
+  const rw = document.getElementById('relDropWrap');
+  if (rw && !rw.contains(e.target)) {
+    const rm = document.getElementById('relMenu');
+    if (rm) rm.style.display = 'none';
+    const rb = document.getElementById('relDropBtn');
+    if (rb) rb.classList.remove('open');
+  }
+});
+
+function selectFilter(picker, catLabel, filterName) {
+  picker.dataset.cat    = catLabel;
+  picker.dataset.filter = filterName;
+  const lbl = picker.querySelector('.fp-label');
+  lbl.textContent = filterName;
+  lbl.classList.remove('placeholder');
+  closeAllPickers();
+  const row = picker.closest('.rule-row') || picker.closest('.rel-event-row');
+  if (row) {
+    const valueArea = row.querySelector('.rule-value-area');
+    if (valueArea) valueArea.innerHTML = makeValueField(catLabel, filterName, '');
+  }
+  if (catLabel === 'Disease' && filterName === 'Disease') refreshAllPickerMenus();
+  if (resultsVisible) runQuery();
+}
+
+function onPickerSearch(input) {
+  const picker = input.closest('.filter-picker');
+  if (!picker) return;
+  const query  = input.value.trim();
+  const q      = query.toLowerCase();
+
+  // Find first matching category to auto-activate on the left
+  const firstMatch = CATEGORIES.find(c =>
+    categoryVisible(c) &&
+    (c.label.toLowerCase().includes(q) || c.filters.some(f => f.toLowerCase().includes(q)))
+  );
+  const activeCat = firstMatch?.label || picker.dataset.cat;
+
+  picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(activeCat, query);
+  picker.querySelector('.fp-right').innerHTML = buildRightPanel(activeCat, picker.dataset.cat, picker.dataset.filter, query);
+}
+
+function makeValueField(cat, filter, value) {
+  value = value || '';
+  const samples = SAMPLE_VALUES[cat]?.[filter];
+  if (samples && samples.length) {
+    const opts = samples.map(s =>
+      `<option value="${esc(s)}"${s === value ? ' selected' : ''}>${esc(s)}</option>`
+    ).join('');
+    return `<select class="rule-value-select" onchange="onValueSelect(this)">${opts}</select>`;
+  }
+  return `<input class="rule-value-input" type="text" value="${esc(value)}" placeholder="Value…" oninput="onValueInput(this)"/>`;
+}
+
+function onValueSelect(sel) {
+  const row = sel.closest('.rule-row');
+  if (row) {
+    const fp = row.querySelector('.filter-picker');
+    if (fp && fp.dataset.cat === 'Disease' && fp.dataset.filter === 'Disease') refreshAllPickerMenus();
+  }
+  onRuleChange();
+}
+
+function getRuleValue(row) {
+  const pills = [...(row?.querySelectorAll('.pill.selected') || [])];
+  if (pills.length) return pills.map(p => p.textContent.trim()).join(', ');
+  const inp = row?.querySelector('.rule-value-input');
+  if (inp) return inp.value.trim();
+  const sel = row?.querySelector('.rule-value-select');
+  if (sel) return sel.value;
+  return '';
+}
+
+function refreshAllPickerMenus() {
+  document.querySelectorAll('.filter-picker').forEach(picker => {
+    const left = picker.querySelector('.fp-left');
+    if (left) left.innerHTML = buildLeftPanel(picker.dataset.cat, '');
+    const selCat = CATEGORIES.find(c => c.label === picker.dataset.cat);
+    if (selCat && !categoryVisible(selCat)) {
+      const first = CATEGORIES.find(c => categoryVisible(c));
+      if (first) {
+        picker.dataset.cat    = first.label;
+        picker.dataset.filter = first.filters[0] || '';
+        const lbl = picker.querySelector('.fp-label');
+        lbl.textContent = first.filters[0];
+        lbl.classList.remove('placeholder');
+      }
+    }
+  });
+}
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let resultsVisible = false;
+let ruleCounter    = 20;
+
+const savedSearches = [
+  { id:1, name:'LBCL — No Investigational Drugs', desc:'LBCL patients excluding investigational drug regimens', date:'Apr 12' },
+  { id:2, name:'Breast Cancer BRCA+',              desc:'Breast cancer patients with BRCA1 or BRCA2 mutation',  date:'Apr 10' },
+  { id:3, name:'NSCLC Treatment Breakdown',        desc:'Non-small cell lung cancer treatment patterns',        date:'Apr 8'  },
+  { id:4, name:'Melanoma PD-L1 Positive',          desc:'Melanoma patients with PD-L1 expression',             date:'Mar 30' },
+];
+
+// ─── UI helpers ──────────────────────────────────────────────────────────────
+function showTab(name) {
+  ['new','saved'].forEach(t => {
+    document.getElementById('view-'+t).style.display = t===name ? '' : 'none';
+    document.getElementById('tab-'+t).classList.toggle('active', t===name);
+  });
+  if (name==='saved') renderSavedList();
+}
+function selectLogic(id, clicked) {
+  document.getElementById(id).querySelectorAll('.logic-opt').forEach(o => {
+    o.classList.remove('selected'); o.querySelector('.radio-dot').classList.remove('checked');
+  });
+  clicked.classList.add('selected'); clicked.querySelector('.radio-dot').classList.add('checked');
+}
+function toggleCollapse(targetId, btn) {
+  const el = document.getElementById(targetId);
+  const c  = el.style.display === 'none';
+  el.style.display = c ? '' : 'none';
+  btn.textContent  = c ? '▾' : '▸';
+}
+function togglePill(p) { p.classList.toggle('selected'); onRuleChange(); }
+function toggleExclude(wrapId) {
+  const btn = document.getElementById('excl-' + wrapId);
+  const box = document.querySelector('#' + wrapId + ' .ruleset-box') ||
+              document.querySelector('#' + wrapId + ' .rel-box');
+  const on  = btn.classList.toggle('active');
+  btn.textContent = on ? 'Excluding' : 'Exclude';
+  if (box) box.classList.toggle('is-excluded', on);
+  if (resultsVisible) runQuery();
+}
+
+// ─── Rule HTML ────────────────────────────────────────────────────────────────
+function makeRuleHTML(id, opts) {
+  const o      = opts || {};
+  const cat    = o.cat    || 'Disease';
+  const filter = o.filter || (CATEGORIES.find(c => c.label === cat)?.filters[0] || '');
+  const op     = o.op     || 'is';
+  const value  = o.value  || '';
+  const addFn  = o.addFn  || 'addTopRule()';
+  const fpId   = 'fp-' + id;
+  const picker = makeFilterPicker(fpId, cat, filter);
+  const ops    = ['is','is not','contains','does not contain'];
+  const opOpts = ops.map(x => `<option${x===op?' selected':''}>${x}</option>`).join('');
+  const valueHTML = o.pills
+    ? `<div class="pills">
+        <span class="pill" onclick="togglePill(this)">&lt; 4</span>
+        <span class="pill selected" onclick="togglePill(this)">4A</span>
+        <span class="pill selected" onclick="togglePill(this)">4B</span>
+        <span class="pill selected" onclick="togglePill(this)">4C</span>
+       </div>`
+    : makeValueField(cat, filter, value);
+  return `<div class="rule-row" id="${id}" draggable="true">
+    <span class="drag-handle" title="Drag to reorder">⠿</span>
+    ${picker}
+    <select class="rule-op-select">${opOpts}</select>
+    <div class="rule-value-area">${valueHTML}</div>
+    <button class="rule-add-btn" onclick="${addFn}">+</button>
+    <button class="rule-remove-btn" onclick="removeEl('${id}')">—</button>
+  </div>`;
+}
+
+// ─── Relationship event row (uses filter picker) ───────────────────────────────
+const EVT = ['A','B','C','D','E','F','G','H'];
+
+function makeRelEventRow(blockId, idx, opts) {
+  opts = opts || {};
+  const uid    = ruleCounter++;
+  const lbl    = EVT[idx] || (idx + 1);
+  const cat    = opts.cat    || (CATEGORIES.find(c => categoryVisible(c))?.label || 'Disease');
+  const filter = opts.filter || (CATEGORIES.find(c => c.label === cat)?.filters[0] || '');
+  const ops    = opts.ops    || ['is','contains'];
+  const fpId   = 'fp-ev-' + uid;
+  const picker = makeFilterPicker(fpId, cat, filter);
+  const opOpts = ops.map(o => `<option>${o}</option>`).join('');
+  const removeBtn = opts.noRemove
+    ? ''
+    : `<button class="rule-remove-btn" onclick="removeRelEvent(this,'${blockId}')">—</button>`;
+  return `
+    <div class="rel-event-row">
+      <span class="rel-event-label">Event ${lbl}</span>
+      ${picker}
+      <select class="rule-op-select" style="flex:0 0 100px">${opOpts}</select>
+      <div class="rule-value-area" style="flex:2">${makeValueField(cat, filter, '')}</div>
+      ${removeBtn}
+    </div>`;
+}
+
+// ─── Drag-and-drop reordering (rule rows only) ────────────────────────────────
+let dragSrc = null;
+document.addEventListener('dragstart', function(e) {
+  const row = e.target.closest('.rule-row');
+  if (!row) return;
+  dragSrc = row;
+  row.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+});
+document.addEventListener('dragend', function(e) {
+  const row = e.target.closest('.rule-row');
+  if (row) row.classList.remove('dragging');
+  document.querySelectorAll('.rule-row.drag-over').forEach(r => r.classList.remove('drag-over'));
+  dragSrc = null;
+});
+document.addEventListener('dragover', function(e) {
+  const row = e.target.closest('.rule-row');
+  if (!row || !dragSrc || row === dragSrc) return;
+  if (row.closest('.rules-list') !== dragSrc.closest('.rules-list')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.rule-row.drag-over').forEach(r => r.classList.remove('drag-over'));
+  row.classList.add('drag-over');
+});
+document.addEventListener('drop', function(e) {
+  const row = e.target.closest('.rule-row');
+  if (!row || !dragSrc || row === dragSrc) return;
+  if (row.closest('.rules-list') !== dragSrc.closest('.rules-list')) return;
+  e.preventDefault();
+  row.classList.remove('drag-over');
+  const list = row.parentNode;
+  const rows = [...list.querySelectorAll(':scope > .rule-row')];
+  const srcIdx = rows.indexOf(dragSrc), tgtIdx = rows.indexOf(row);
+  if (srcIdx < tgtIdx) list.insertBefore(dragSrc, row.nextSibling);
+  else list.insertBefore(dragSrc, row);
+});
+
+// ─── Add / remove ─────────────────────────────────────────────────────────────
+function addTopRule() {
+  const id = 'rule-'+ruleCounter++;
+  document.getElementById('topRules').insertAdjacentHTML('beforeend', makeRuleHTML(id,{addFn:'addTopRule()'}));
+}
+function addRuleToList(listId) {
+  const id = 'rule-'+ruleCounter++;
+  document.getElementById(listId).insertAdjacentHTML('beforeend',
+    makeRuleHTML(id,{addFn:`addRuleToList('${listId}')`}));
+}
+function addTopRuleset() {
+  const rsId    = 'rs-'+ruleCounter++;
+  const togId   = 'rsL-'+ruleCounter++;
+  const innerId = 'rsI-'+ruleCounter++;
+  const r1id    = 'rule-'+ruleCounter++;
+  document.getElementById('topRules').insertAdjacentHTML('afterend', `
+    <div class="ruleset-wrap" id="${rsId}">
+      <div class="ruleset-box">
+        <div class="group-header">
+          <button class="chevron" onclick="toggleCollapse('${innerId}',this)">▾</button>
+          <div class="logic-toggle" id="${togId}">
+            <div class="logic-opt selected" onclick="selectLogic('${togId}',this)"><div class="radio-dot checked"></div> And</div>
+            <div class="logic-opt"          onclick="selectLogic('${togId}',this)"><div class="radio-dot"></div> Or</div>
+          </div>
+          <span class="exclude-label">Exclude</span>
+          <div class="group-actions">
+            <button class="btn-exclude-toggle" id="excl-${rsId}" onclick="toggleExclude('${rsId}')">Exclude</button>
+            <button class="btn-add-rule-icon" title="Add rule" onclick="addRuleToList('${innerId}')">+</button>
+            <button class="rule-remove-btn" onclick="removeEl('${rsId}')" style="margin-left:4px">—</button>
+          </div>
+        </div>
+        <div class="rules-list" id="${innerId}">${makeRuleHTML(r1id,{addFn:`addRuleToList('${innerId}')`})}</div>
+      </div>
+    </div>`);
+}
+function removeEl(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const fp = el.querySelector?.('.filter-picker');
+  const wasDisease = fp?.dataset.cat === 'Disease' && fp?.dataset.filter === 'Disease';
+  el.remove();
+  if (wasDisease) refreshAllPickerMenus();
+  if (resultsVisible) runQuery();
+}
+function addRelEvent(blockId) {
+  const body = document.querySelector(`#${blockId} .rel-body`);
+  const cnt  = body.querySelectorAll('.rel-event-row').length;
+  if (cnt < EVT.length)
+    body.insertAdjacentHTML('beforeend', makeRelEventRow(blockId, cnt, {ops:['is','contains']}));
+}
+function removeRelEvent(btn, blockId) {
+  const body = document.querySelector(`#${blockId} .rel-body`);
+  const row  = btn.closest('.rel-event-row');
+  row.remove();
+  body.querySelectorAll('.rel-event-row').forEach((r,i) => {
+    const l = r.querySelector('.rel-event-label');
+    if (l) l.textContent = `Event ${EVT[i]||i+1}`;
+  });
+}
+
+// ─── Value input handler ──────────────────────────────────────────────────────
+function onValueInput(input) {
+  const row = input.closest('.rule-row');
+  if (row) {
+    const fp = row.querySelector('.filter-picker');
+    if (fp && fp.dataset.cat === 'Disease' && fp.dataset.filter === 'Disease')
+      refreshAllPickerMenus();
+  }
+  onRuleChange();
+}
+
+// ─── Advanced relationship blocks ─────────────────────────────────────────────
+function toggleRelDropdown() {
+  const btn=document.getElementById('relDropBtn'), menu=document.getElementById('relMenu');
+  const open=menu.style.display!=='none';
+  menu.style.display=open?'none':'block'; btn.classList.toggle('open',!open);
+}
+function addRelationship(type) {
+  document.getElementById('relMenu').style.display='none';
+  document.getElementById('relDropBtn').classList.remove('open');
+  const id  = 'rel-'+ruleCounter++;
+  const html = type==='relationship' ? buildRelBlock(id)
+             : type==='sequence'     ? buildSeqBlock(id)
+             :                         buildTimeBlock(id);
+  document.querySelector('.run-row').insertAdjacentHTML('beforebegin', html);
+}
+
+function buildRelBlock(id) {
+  const exclId = 'excl-'+id;
+  const rows   = makeRelEventRow(id, 0, {cat:'Disease', filter:'Disease', ops:['is','contains']})
+               + makeRelEventRow(id, 1, {cat:'Drugs & Regimens', filter:'Regimen Type', ops:['is','contains']});
+  return `<div class="rel-wrap" id="${id}"><div class="rel-box">
+    <div class="rel-header">
+      <span class="rel-type-badge">Relationship</span>
+      <span style="font-size:12px;color:#6b7280;flex:1">Patient has facts linking clinical events</span>
+      <button class="btn-exclude-toggle" id="${exclId}" onclick="toggleExclude('${id}')">Exclude</button>
+      <button class="btn-add-rule-icon" title="Add rule" onclick="addRelEvent('${id}')">+</button>
+      <button class="rule-remove-btn" onclick="removeEl('${id}')">—</button>
+    </div>
+    <div class="rel-body">${rows}</div>
+  </div></div>`;
+}
+
+function buildSeqBlock(id) {
+  const exclId  = 'excl-'+id;
+  const fullOps = ['is','is not','contains','does not contain'];
+  const rowA = makeRelEventRow(id, 0, {cat:'Drugs & Regimens', filter:'Drugs or Regimens', ops:fullOps, noRemove:true});
+  const rowB = makeRelEventRow(id, 1, {cat:'Surgical Therapy',  filter:'Surgical Therapy Procedure', ops:fullOps, noRemove:true});
+  return `<div class="rel-wrap" id="${id}"><div class="rel-box">
+    <div class="rel-header">
+      <span class="rel-type-badge">Sequence</span>
+      <span style="font-size:12px;color:#6b7280;flex:1">Patient experienced these events in a specific order</span>
+      <button class="btn-exclude-toggle" id="${exclId}" onclick="toggleExclude('${id}')">Exclude</button>
+      <button class="rule-remove-btn" onclick="removeEl('${id}')">—</button>
+    </div>
+    <div class="rel-body">
+      ${rowA}
+      <div class="rel-connector-row">
+        <span class="rel-connector-text">occurred</span>
+        <select class="rel-select"><option>any time</option><option>immediately</option></select>
+        <select class="rel-select"><option>after</option><option>before</option></select>
+      </div>
+      ${rowB}
+    </div>
+  </div></div>`;
+}
+
+function buildTimeBlock(id) {
+  const exclId = 'excl-'+id;
+  const tiOps  = ['is','is not'];
+  const rowA = makeRelEventRow(id, 0, {cat:'Drugs & Regimens',  filter:'Regimen Type',          ops:tiOps, noRemove:true});
+  const rowB = makeRelEventRow(id, 1, {cat:'Molecular Markers', filter:'Molecular Marker Name',  ops:tiOps, noRemove:true});
+  return `<div class="rel-wrap" id="${id}"><div class="rel-box">
+    <div class="rel-header">
+      <span class="rel-type-badge">Time Interval</span>
+      <span style="font-size:12px;color:#6b7280;flex:1">Patient experienced events within a defined time window</span>
+      <button class="btn-exclude-toggle" id="${exclId}" onclick="toggleExclude('${id}')">Exclude</button>
+      <button class="rule-remove-btn" onclick="removeEl('${id}')">—</button>
+    </div>
+    <div class="rel-body">
+      ${rowA}
+      <div class="rel-connector-row">
+        <select class="rel-select"><option>within</option><option>after</option><option>before</option></select>
+        <input class="rel-small-input" type="number" value="90" min="1"/>
+        <select class="rel-select"><option>days</option><option>weeks</option><option>months</option><option>years</option></select>
+        <span class="rel-connector-text">of</span>
+      </div>
+      ${rowB}
+    </div>
+  </div></div>`;
+}
+
+// ─── Mock data & results ──────────────────────────────────────────────────────
+const MOCK = {
+  Disease:    [['Malignant neoplasm of breast',4821],['Non-small cell lung cancer',1340],['Colorectal cancer',987],['Melanoma',642],['Ovarian cancer',519]],
+  Biomarker:  [['BRCA1',1402],['BRCA2',1289],['PIK3CA',834],['HER2',721],['PD-L1',490]],
+  Stage:      [['Stage I',1240],['Stage II',2180],['Stage III',1890],['Stage IV',1590]],
+  'Age Group':[['18–34',320],['35–49',1240],['50–64',2890],['65+',2650]],
+};
+
+const chartInstances = {};
+function destroyChart(k) { if (chartInstances[k]) { chartInstances[k].destroy(); delete chartInstances[k]; } }
+
+function renderCohortCharts(ef) {
+  const blue = ['#1b6ef3','#3b82f6','#60a5fa','#93c5fd'];
+  const sc   = n => Math.round(n * ef);
+
+  destroyChart('diagnosis');
+  chartInstances['diagnosis'] = new Chart(document.getElementById('chartDiagnosis'), {
+    type:'bar',
+    data:{ labels:['2018','2019','2020','2021','2022','2023','2024'],
+      datasets:[{data:[980,1120,1050,1380,1490,1620,1480].map(sc), backgroundColor:'#1b6ef3', borderRadius:3, borderSkipped:false}] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{ x:{grid:{display:false},ticks:{font:{size:10}}}, y:{grid:{color:'#f3f4f6'},ticks:{font:{size:10}}} } }
+  });
+
+  destroyChart('age');
+  chartInstances['age'] = new Chart(document.getElementById('chartAge'), {
+    type:'bar',
+    data:{ labels:['18–34','35–49','50–64','65+'],
+      datasets:[{data:[320,1240,2890,2650].map(sc), backgroundColor:blue, borderRadius:3}] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{ x:{grid:{display:false},ticks:{font:{size:10}}}, y:{grid:{color:'#f3f4f6'},ticks:{font:{size:10}}} } }
+  });
+
+  destroyChart('stage');
+  chartInstances['stage'] = new Chart(document.getElementById('chartStage'), {
+    type:'doughnut',
+    data:{ labels:['Stage I','Stage II','Stage III','Stage IV'],
+      datasets:[{data:[1240,2180,1890,1590].map(sc), backgroundColor:blue, borderWidth:1, borderColor:'#fff'}] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'right', labels:{font:{size:10}, boxWidth:10, padding:8}}} }
+  });
+
+  destroyChart('site');
+  chartInstances['site'] = new Chart(document.getElementById('chartSite'), {
+    type:'doughnut',
+    data:{ labels:['Academic','Community'],
+      datasets:[{data:[2840,4260].map(sc), backgroundColor:['#1b6ef3','#e5e7eb'], borderWidth:1, borderColor:'#fff'}] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'right', labels:{font:{size:10}, boxWidth:10, padding:8}}} }
+  });
+}
+
+function runQuery() {
+  resultsVisible = true;
+  const key  = document.getElementById('analyzeBy').value;
+  const data = MOCK[key] || MOCK['Disease'];
+  const ec   = document.querySelectorAll('.btn-exclude-toggle.active').length;
+  const ef   = ec > 0 ? Math.pow(0.78, ec) : 1;
+  const rows = data.map(([l,n]) => [l, Math.round(n*ef)]);
+  const tot  = rows.reduce((s,[,n])=>s+n,0);
+  const max  = Math.max(...rows.map(([,n])=>n));
+  document.getElementById('countNum').textContent  = tot.toLocaleString();
+  document.getElementById('colHeader').textContent = key;
+  document.getElementById('emptyState').style.display   = 'none';
+  document.getElementById('resultsTable').style.display = 'table';
+  document.getElementById('resultsBody').innerHTML = rows.map(([l,n])=>{
+    const pct=((n/tot)*100).toFixed(1), bw=Math.round((n/max)*100);
+    return `<tr><td>${l}</td><td><strong>${n.toLocaleString()}</strong></td>
+      <td><div class="bar-track"><div class="bar-fill" style="width:${bw}%"></div></div></td>
+      <td>${pct}%</td></tr>`;
+  }).join('');
+  document.getElementById('cohortCard').style.display = '';
+  renderCohortCharts(ef);
+  renderAttritionDiagram(tot);
+}
+function onRuleChange()   { if (resultsVisible) runQuery(); }
+function refreshResults() { if (resultsVisible) runQuery(); }
+
+// ─── Attrition Diagram ────────────────────────────────────────────────────────
+function collectAttritionFilters() {
+  const topLogicEl = document.querySelector('#topLogic .logic-opt.selected');
+  const topLogic   = /or/i.test(topLogicEl?.textContent || '') ? 'Or' : 'And';
+  const filters    = [];
+
+  // Top-level rules
+  document.querySelectorAll('#topRules > .rule-row').forEach(row => {
+    const fp    = row.querySelector('.filter-picker');
+    const opSel = row.querySelector('.rule-op-select');
+    if (!fp?.dataset?.filter) return;
+    const filter = fp.dataset.filter;
+    const op     = opSel?.value || 'is';
+    const value  = getRuleValue(row);
+    filters.push({
+      type:'rule', logic:topLogic, cat:fp.dataset.cat||'', filter, op, value, exclude:false,
+      label: value ? `${filter} ${op} "${value}"` : filter
+    });
+  });
+
+  // Rulesets and advanced blocks
+  document.querySelector('.qb-card')
+    .querySelectorAll(':scope > .ruleset-wrap, :scope > .rel-wrap')
+    .forEach(block => {
+      if (block.classList.contains('ruleset-wrap')) {
+        const box      = block.querySelector('.ruleset-box');
+        const excluded = box?.classList.contains('is-excluded') || false;
+        const rsLE     = block.querySelector('.logic-toggle .logic-opt.selected');
+        const rsLogic  = /or/i.test(rsLE?.textContent || '') ? 'Or' : 'And';
+        const rules    = [];
+
+        block.querySelectorAll('.rules-list > .rule-row').forEach(row => {
+          const fp    = row.querySelector('.filter-picker');
+          const opSel = row.querySelector('.rule-op-select');
+          if (!fp?.dataset?.filter) return;
+          const filter = fp.dataset.filter;
+          const op     = opSel?.value || 'is';
+          const value  = getRuleValue(row);
+          rules.push({ filter, op, value, label: value ? `${filter} ${op} "${value}"` : filter });
+        });
+
+        filters.push({
+          type:'ruleset', logic:topLogic, rsLogic, rules, exclude:excluded,
+          label: rules.map(r => r.label).join(` ${rsLogic.toUpperCase()} `) || 'Ruleset'
+        });
+
+      } else if (block.classList.contains('rel-wrap')) {
+        const box      = block.querySelector('.rel-box');
+        const excluded = box?.classList.contains('is-excluded') || false;
+        const badge    = block.querySelector('.rel-type-badge')?.textContent?.trim() || 'Advanced';
+        const events   = [];
+
+        block.querySelectorAll('.rel-event-row').forEach(row => {
+          const fp    = row.querySelector('.filter-picker');
+          const opSel = row.querySelector('.rule-op-select');
+          if (!fp?.dataset?.filter) return;
+          events.push({
+            filter: fp.dataset.filter,
+            op:     opSel?.value || 'is',
+            value:  getRuleValue(row)
+          });
+        });
+
+        const eLabel = events.map(e => e.value ? `${e.filter} ${e.op} "${e.value}"` : e.filter).join(' → ');
+        filters.push({
+          type:'advanced', advType:badge, logic:topLogic, events, exclude:excluded,
+          label: eLabel || badge
+        });
+      }
+    });
+
+  return { filters, topLogic };
+}
+
+function renderAttritionDiagram(finalCount) {
+  const card  = document.getElementById('attritionCard');
+  const TOTAL = 50000;
+  const { filters } = collectAttritionFilters();
+
+  if (!filters.length) { card.style.display = 'none'; return; }
+  card.style.display = '';
+
+  const n     = filters.length;
+  const ratio = Math.max(finalCount / TOTAL, 0.0001);
+
+  // Distribute counts from TOTAL → finalCount with exponential decay,
+  // adjusted per logic: OR steps decay more slowly (union = less restrictive).
+  let prev = TOTAL;
+  const steps = filters.map((f, i) => {
+    const t     = (i + 1) / n;
+    let count   = Math.round(TOTAL * Math.pow(ratio, t));
+
+    if (f.logic === 'Or' && i > 0)                    count = Math.round(count * 1.22);
+    if (f.type === 'ruleset' && f.rsLogic === 'Or')    count = Math.round(count * 1.12);
+
+    count = Math.min(count, prev);
+    count = i === n - 1 ? finalCount : Math.max(count, finalCount);
+
+    const step = { ...f, count, delta: count - prev };
+    prev = count;
+    return step;
+  });
+
+  let html = `
+    <div class="atr-start">
+      <span class="atr-start-label">Total population</span>
+      <div class="atr-start-right">
+        <span class="atr-start-num">${TOTAL.toLocaleString()}</span>
+        <span class="atr-start-pts">&nbsp;patients</span>
+      </div>
+    </div>`;
+
+  steps.forEach(step => {
+    const pct        = Math.max(1, Math.round((step.count / TOTAL) * 100));
+    const deltaStr   = step.delta === 0 ? '' : step.delta.toLocaleString();
+    let logicClass, logicText, fillClass, deltaClass;
+
+    if (step.exclude) {
+      logicClass='exclude'; logicText='Excluding'; fillClass='exclude-fill'; deltaClass='neg';
+    } else if (step.logic === 'Or') {
+      logicClass='or';      logicText='Or';        fillClass='or-fill';      deltaClass='neutral';
+    } else {
+      logicClass='and';     logicText='And';       fillClass='and-fill';     deltaClass='neg';
+    }
+
+    const rsLogicBadge = step.type === 'ruleset'
+      ? `<span class="atr-rs-logic">internal: ${step.rsLogic?.toUpperCase()}</span>` : '';
+    const advBadge = step.type === 'advanced'
+      ? `<span class="atr-adv-badge">${esc(step.advType)}</span>` : '';
+
+    html += `
+    <div class="atr-connector"><div class="atr-line"></div><span class="atr-arrow">▼</span></div>
+    <div class="atr-step${step.exclude ? ' is-exclude' : ''}">
+      <div class="atr-step-top">
+        <span class="atr-logic-badge ${logicClass}">${logicText}</span>
+        ${rsLogicBadge}${advBadge}
+        <span class="atr-filter-name" title="${esc(step.label)}">${esc(step.label)}</span>
+      </div>
+      <div class="atr-step-bar-row">
+        <div class="atr-bar-track"><div class="atr-bar-fill ${fillClass}" style="width:${pct}%"></div></div>
+        <div class="atr-count-block">
+          <div class="atr-count-line">${step.count.toLocaleString()} <span class="atr-count-pts">patients</span></div>
+          ${deltaStr ? `<div class="atr-delta-line ${deltaClass}">${deltaStr}</div>` : ''}
+        </div>
+      </div>
+    </div>`;
+  });
+
+  document.getElementById('attritionBody').innerHTML = html;
+}
+
+// ─── Saved Searches ───────────────────────────────────────────────────────────
+function renderSavedList() {
+  document.getElementById('savedList').innerHTML = savedSearches.length
+    ? savedSearches.map(s=>`
+        <div class="saved-item">
+          <div class="saved-item-text">
+            <div class="saved-item-name">${esc(s.name)}</div>
+            <div class="saved-item-desc">${esc(s.desc)}</div>
+          </div>
+          <span class="saved-item-date">${s.date}</span>
+          <button class="saved-item-delete" onclick="deleteSearch(${s.id})" title="Delete">🗑</button>
+        </div>`).join('')
+    : '<div style="padding:24px;text-align:center;color:#9ca3af;font-size:13px">No saved searches.</div>';
+}
+function deleteSearch(id) {
+  const idx = savedSearches.findIndex(x=>x.id===id);
+  if (idx>-1) { savedSearches.splice(idx,1); renderSavedList(); }
+}
+function saveSearch() {
+  const name = prompt('Name this search:'); if (!name) return;
+  const desc = prompt('Add a description (optional):') || '';
+  const today = new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  savedSearches.unshift({id:Date.now(),name,desc,date:today});
+  showToast('Search saved.');
+}
+
+// ─── Toast ────────────────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2400);}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+  const top = document.getElementById('topRules');
+  top.insertAdjacentHTML('beforeend', makeRuleHTML('rule-disease',{
+    cat:'Disease', filter:'Disease', op:'is', value:'Malignant neoplasm of breast', addFn:'addTopRule()'
+  }));
+  top.insertAdjacentHTML('beforeend', makeRuleHTML('rule-stage',{
+    cat:'Classification & Subtypes', filter:'Stage', op:'is', pills:true, addFn:'addTopRule()'
+  }));
+  refreshAllPickerMenus();
+
+  const rs = document.getElementById('rsInner');
+  rs.insertAdjacentHTML('beforeend', makeRuleHTML('rule-brca1',{
+    cat:'Molecular Markers', filter:'Molecular Marker Name', op:'is', value:'BRCA1', addFn:"addRuleToList('rsInner')"
+  }));
+  rs.insertAdjacentHTML('beforeend', makeRuleHTML('rule-brca2',{
+    cat:'Molecular Markers', filter:'Molecular Marker Name', op:'is', value:'BRCA2', addFn:"addRuleToList('rsInner')"
+  }));
+});
+</script>
+</body>
+</html>
