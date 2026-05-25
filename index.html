@@ -607,10 +607,11 @@ function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function buildLeftPanel(selectedCat, query) {
+function buildLeftPanel(selectedCat, query, onlyCat) {
   const q = (query || '').toLowerCase();
   const cats = CATEGORIES.filter(c => {
     if (!categoryVisible(c)) return false;
+    if (onlyCat && c.label !== onlyCat) return false;
     if (!q) return true;
     return c.label.toLowerCase().includes(q) || c.filters.some(f => f.toLowerCase().includes(q));
   });
@@ -659,15 +660,34 @@ function makeFilterPicker(fpId, cat, filter) {
 }
 
 // ─── Picker interaction ───────────────────────────────────────────────────────
+
+// Returns the category locked for a non-first event picker inside a Relationship block.
+// Returns null for Sequence/Time Interval blocks or for Event A itself.
+function getRelEventACategory(picker) {
+  const eventRow = picker.closest('.rel-event-row');
+  if (!eventRow) return null;
+  const relBody = eventRow.closest('.rel-body');
+  if (!relBody) return null;
+  // Only restrict inside Relationship-type blocks, not Sequence or Time Interval
+  const badge = relBody.closest('.rel-box')?.querySelector('.rel-type-badge')?.textContent?.trim();
+  if (badge !== 'Relationship') return null;
+  // Use :scope to avoid picking up event rows from nested blocks
+  const rows = [...relBody.querySelectorAll(':scope > .rel-event-row')];
+  if (rows[0] === eventRow) return null; // this IS Event A
+  return rows[0]?.querySelector('.filter-picker')?.dataset?.cat || null;
+}
+
 function togglePicker(btn) {
-  const picker = btn.closest('.filter-picker');
-  const menu   = picker.querySelector('.fp-menu');
-  const isOpen = menu.classList.contains('open');
+  const picker  = btn.closest('.filter-picker');
+  const menu    = picker.querySelector('.fp-menu');
+  const isOpen  = menu.classList.contains('open');
   closeAllPickers();
   if (!isOpen) {
     resetPickerSearch(picker);
-    picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(picker.dataset.cat, '');
-    picker.querySelector('.fp-right').innerHTML = buildRightPanel(picker.dataset.cat, picker.dataset.cat, picker.dataset.filter, '');
+    const onlyCat = getRelEventACategory(picker);
+    const showCat = onlyCat || picker.dataset.cat;
+    picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(showCat, '', onlyCat);
+    picker.querySelector('.fp-right').innerHTML = buildRightPanel(showCat, picker.dataset.cat, picker.dataset.filter, '');
     menu.classList.add('open');
     btn.classList.add('open');
     setTimeout(() => picker.querySelector('.fp-search-input')?.focus(), 30);
@@ -694,7 +714,7 @@ document.addEventListener('mouseover', function(e) {
   const picker = catEl.closest('.filter-picker');
   if (!picker) return;
   const catLabel = catEl.dataset.cat;
-  const query = picker.querySelector('.fp-search-input')?.value || '';
+  const query    = picker.querySelector('.fp-search-input')?.value || '';
   picker.querySelectorAll('.fp-cat').forEach(c => c.classList.toggle('active', c.dataset.cat === catLabel));
   picker.querySelector('.fp-right').innerHTML = buildRightPanel(catLabel, picker.dataset.cat, picker.dataset.filter, query);
 });
@@ -707,13 +727,15 @@ document.addEventListener('click', function(e) {
     if (picker) { selectFilter(picker, fltEl.dataset.cat, fltEl.dataset.filter); return; }
   }
   if (!e.target.closest('.filter-picker') && !e.target.closest('.fp-btn')) closeAllPickers();
-  const rw = document.getElementById('relDropWrap');
-  if (rw && !rw.contains(e.target)) {
-    const rm = document.getElementById('relMenu');
-    if (rm) rm.style.display = 'none';
-    const rb = document.getElementById('relDropBtn');
-    if (rb) rb.classList.remove('open');
-  }
+  // Close any open rel-dropdown-wrap menus when clicking outside them
+  document.querySelectorAll('.rel-dropdown-wrap').forEach(rw => {
+    if (!rw.contains(e.target)) {
+      const rm = rw.querySelector('.rel-menu');
+      const rb = rw.querySelector('.btn-relationship');
+      if (rm) rm.style.display = 'none';
+      if (rb) rb.classList.remove('open');
+    }
+  });
 });
 
 function selectFilter(picker, catLabel, filterName) {
@@ -728,24 +750,46 @@ function selectFilter(picker, catLabel, filterName) {
     const valueArea = row.querySelector('.rule-value-area');
     if (valueArea) valueArea.innerHTML = makeValueField(catLabel, filterName, '');
   }
+  // If Event A changed in a Relationship block, reset subsequent events to the same category
+  if (row?.classList.contains('rel-event-row')) {
+    const relBody = row.closest('.rel-body');
+    if (relBody) {
+      const allRows = [...relBody.querySelectorAll(':scope > .rel-event-row')];
+      if (allRows[0] === row) {
+        const firstFilter = CATEGORIES.find(c => c.label === catLabel)?.filters[0] || '';
+        allRows.slice(1).forEach(evtRow => {
+          const subPicker = evtRow.querySelector('.filter-picker');
+          if (!subPicker) return;
+          subPicker.dataset.cat    = catLabel;
+          subPicker.dataset.filter = firstFilter;
+          const subLbl = subPicker.querySelector('.fp-label');
+          if (subLbl) { subLbl.textContent = firstFilter || 'Select a filter…'; subLbl.classList.toggle('placeholder', !firstFilter); }
+          const subArea = evtRow.querySelector('.rule-value-area');
+          if (subArea) subArea.innerHTML = makeValueField(catLabel, firstFilter, '');
+        });
+      }
+    }
+  }
   if (catLabel === 'Disease' && filterName === 'Disease') refreshAllPickerMenus();
   if (resultsVisible) runQuery();
 }
 
 function onPickerSearch(input) {
-  const picker = input.closest('.filter-picker');
+  const picker   = input.closest('.filter-picker');
   if (!picker) return;
-  const query  = input.value.trim();
-  const q      = query.toLowerCase();
+  const query    = input.value.trim();
+  const q        = query.toLowerCase();
+  const onlyCat  = getRelEventACategory(picker);
 
-  // Find first matching category to auto-activate on the left
+  // Find first matching category (respecting any restriction)
   const firstMatch = CATEGORIES.find(c =>
     categoryVisible(c) &&
+    (!onlyCat || c.label === onlyCat) &&
     (c.label.toLowerCase().includes(q) || c.filters.some(f => f.toLowerCase().includes(q)))
   );
-  const activeCat = firstMatch?.label || picker.dataset.cat;
+  const activeCat = firstMatch?.label || onlyCat || picker.dataset.cat;
 
-  picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(activeCat, query);
+  picker.querySelector('.fp-left').innerHTML  = buildLeftPanel(activeCat, query, onlyCat);
   picker.querySelector('.fp-right').innerHTML = buildRightPanel(activeCat, picker.dataset.cat, picker.dataset.filter, query);
 }
 
@@ -980,8 +1024,14 @@ function removeEl(id) {
 function addRelEvent(blockId) {
   const body = document.querySelector(`#${blockId} .rel-body`);
   const cnt  = body.querySelectorAll('.rel-event-row').length;
-  if (cnt < EVT.length)
-    body.insertAdjacentHTML('beforeend', makeRelEventRow(blockId, cnt, {ops:['is','contains']}));
+  if (cnt >= EVT.length) return;
+  // Inherit Event A's category so the new event stays locked to the same category
+  const eventAFp     = body.querySelector('.rel-event-row .filter-picker');
+  const inheritCat   = eventAFp?.dataset?.cat || 'Disease';
+  const inheritFilter = CATEGORIES.find(c => c.label === inheritCat)?.filters[0] || '';
+  body.insertAdjacentHTML('beforeend', makeRelEventRow(blockId, cnt, {
+    cat: inheritCat, filter: inheritFilter, ops: ['is','contains']
+  }));
 }
 function removeRelEvent(btn, blockId) {
   const body = document.querySelector(`#${blockId} .rel-body`);
@@ -1020,19 +1070,61 @@ function addRelationship(type) {
   document.querySelector('.run-row').insertAdjacentHTML('beforebegin', html);
 }
 
+function toggleInnerDropdown(blockId) {
+  const btn  = document.getElementById('relInnerBtn-' + blockId);
+  const menu = document.getElementById('relInnerMenu-' + blockId);
+  if (!btn || !menu) return;
+  const open = menu.style.display !== 'none';
+  menu.style.display = open ? 'none' : 'block';
+  btn.classList.toggle('open', !open);
+}
+
+function addInnerBlock(relBlockId, type) {
+  toggleInnerDropdown(relBlockId);
+  const body = document.querySelector(`#${relBlockId} > .rel-box > .rel-body`);
+  if (!body) return;
+
+  let html;
+  if (type === 'time-interval') {
+    html = `<div class="rel-connector-row">
+      <select class="rel-select"><option>within</option><option>before</option><option>after</option></select>
+      <input class="rel-small-input" type="number" value="90" min="1"/>
+      <select class="rel-select"><option>days</option><option>weeks</option><option>months</option><option>years</option></select>
+      <button class="rule-remove-btn" onclick="this.closest('.rel-connector-row').remove()" style="margin-left:auto" title="Remove">—</button>
+    </div>`;
+  } else if (type === 'sequence') {
+    html = `<div class="rel-connector-row">
+      <span class="rel-connector-text">occurred</span>
+      <select class="rel-select"><option>any time</option><option>immediately</option></select>
+      <select class="rel-select"><option>after</option><option>before</option></select>
+      <button class="rule-remove-btn" onclick="this.closest('.rel-connector-row').remove()" style="margin-left:auto" title="Remove">—</button>
+    </div>`;
+  }
+
+  if (html) body.insertAdjacentHTML('beforeend', html);
+}
+
 function buildRelBlock(id) {
-  const exclId = 'excl-'+id;
-  const rows   = makeRelEventRow(id, 0, {cat:'Disease', filter:'Disease', ops:['is','contains']})
-               + makeRelEventRow(id, 1, {cat:'Drugs & Regimens', filter:'Regimen Type', ops:['is','contains']});
+  const exclId      = 'excl-'+id;
+  const defaultCat  = 'Disease';
+  const defaultFilt = CATEGORIES.find(c => c.label === defaultCat)?.filters[0] || '';
+  const rowA = makeRelEventRow(id, 0, {cat:defaultCat, filter:defaultFilt, ops:['is','contains']});
   return `<div class="rel-wrap" id="${id}"><div class="rel-box">
     <div class="rel-header">
       <span class="rel-type-badge">Relationship</span>
       <span style="font-size:12px;color:#6b7280;flex:1">Patient has facts linking clinical events</span>
+      <div class="rel-dropdown-wrap" style="position:relative">
+        <button class="btn-relationship" id="relInnerBtn-${id}" onclick="toggleInnerDropdown('${id}')">Advanced <span class="btn-rel-arrow">▾</span></button>
+        <div class="rel-menu" id="relInnerMenu-${id}" style="display:none">
+          <div class="rel-menu-item" onclick="addInnerBlock('${id}','sequence')">Sequence</div>
+          <div class="rel-menu-item" onclick="addInnerBlock('${id}','time-interval')">Time Interval</div>
+        </div>
+      </div>
       <button class="btn-exclude-toggle" id="${exclId}" onclick="toggleExclude('${id}')">Exclude</button>
-      <button class="btn-add-rule-icon" title="Add rule" onclick="addRelEvent('${id}')">+</button>
+      <button class="btn-add-rule-icon" title="Add event" onclick="addRelEvent('${id}')">+</button>
       <button class="rule-remove-btn" onclick="removeEl('${id}')">—</button>
     </div>
-    <div class="rel-body">${rows}</div>
+    <div class="rel-body">${rowA}</div>
   </div></div>`;
 }
 
